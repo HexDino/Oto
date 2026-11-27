@@ -119,7 +119,8 @@
         return true;
       case 'ECO_QUIZ_NOW':
         ECO.quiz.lastSignature = '';
-        ECO.quiz.evaluate().then(function (sug) {
+        ECO.quiz.suggestion = null;
+        ECO.quiz.evaluate(true).then(function (sug) {
           sendResponse({ ok: !!sug, suggestion: sug || null, status: status() });
         });
         return true;

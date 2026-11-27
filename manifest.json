@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "EcoTek Study Agent",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Tro ly hoc lai xe: tu dong chuyen bai khi het gio va goi y dap an trac nghiem (chi chay tren hoclythuyetlaixe.eco-tek.com.vn).",
   "minimum_chrome_version": "116",
-  "permissions": ["storage", "activeTab", "scripting", "notifications"],
+  "permissions": ["storage", "activeTab", "scripting", "notifications", "tabs"],
   "host_permissions": [
     "https://hoclythuyetlaixe.eco-tek.com.vn/*",
     "https://api.anthropic.com/*"

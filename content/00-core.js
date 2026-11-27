@@ -5,25 +5,26 @@
 
   var ECO = (window.__ECO = {});
   window.ECO = ECO; // extension pages (popup) use the bare name
-  ECO.VERSION = '1.0.0';
+  ECO.VERSION = '1.1.0';
   ECO.DOMAIN = 'hoclythuyetlaixe.eco-tek.com.vn';
 
   var DEFAULTS = {
     enabled: true,
     autoAdvance: true,
+    autoScroll: true,
     bufferSeconds: 3,
     quizAssist: true,
     autoSelect: false,
     autoSelectThreshold: 80,
-    agentMode: 'off',
-    agentIntervalMs: 1500,
+    agentMode: 'assist',
+    agentIntervalMs: 2500,
     agentMaxSteps: 200,
     useVision: true,
-    escalateBelow: 70,
-    showHud: true,
+    escalateBelow: 0,
+    showHud: false,
     logHistory: true,
     maxHistory: 2000,
-    provider: 'local',
+    provider: 'claude',
     apiBaseUrl: '',
     apiModel: '',
     apiKey: '',
@@ -74,6 +75,10 @@
       var local = res[1] || {};
       ECO.settings = deepMerge(DEFAULTS, sync.eco_settings || {});
       ECO.settings.apiKey = local.eco_api_key || '';
+      ECO.settings.provider = 'claude';
+      ECO.settings.useVision = true;
+      ECO.settings.escalateBelow = 0;
+      ECO.settings.logHistory = true;
       return ECO.settings;
     });
   };

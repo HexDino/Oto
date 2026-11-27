@@ -1,6 +1,6 @@
 /**
- * Mau cau hinh. Copy file nay thanh config.local.js roi dien key vao.
- * config.local.js KHONG nen commit/chia se.
+ * Mau cau hinh. Copy key vao config.js (file Chrome thuc su nap).
+ * Khong commit key that.
  */
 self.ECO_CONFIG = {
   claude: {

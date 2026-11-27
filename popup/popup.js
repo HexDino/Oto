@@ -45,64 +45,17 @@ async function init() {
 
   $('enabled').checked = !!settings.enabled;
   $('autoAdvance').checked = !!settings.autoAdvance;
+  $('autoScroll').checked = settings.autoScroll !== false;
   $('bufferSeconds').value = settings.bufferSeconds;
   $('quizAssist').checked = !!settings.quizAssist;
-  $('autoSelect').checked = !!settings.autoSelect;
-  $('autoSelectThreshold').value = settings.autoSelectThreshold;
-  $('thresholdValue').textContent = settings.autoSelectThreshold;
-  $('agentMode').value = settings.agentMode || 'off';
-  $('useVision').checked = settings.useVision !== false;
-  $('escalateBelow').value = settings.escalateBelow == null ? 70 : settings.escalateBelow;
-  $('showHud').checked = !!settings.showHud;
-  $('logHistory').checked = !!settings.logHistory;
-  $('debug').checked = !!settings.debug;
-  $('provider').value = settings.provider || 'local';
-  $('apiBaseUrl').value = settings.apiBaseUrl || '';
-  $('apiModel').value = settings.apiModel || '';
-  $('apiKey').value = settings.apiKey || '';
-  $('apiHeaders').value = settings.apiHeaders || '';
-  $('selNext').value = (settings.selectors && settings.selectors.next) || '';
-  $('selTimer').value = (settings.selectors && settings.selectors.timer) || '';
-  $('selQuestion').value = (settings.selectors && settings.selectors.question) || '';
-  $('selAnswers').value = (settings.selectors && settings.selectors.answers) || '';
+  if (!settings.agentMode || settings.agentMode === 'off') {
+    settings = await save({ agentMode: 'assist' });
+  }
+  $('agentMode').value = settings.agentMode || 'assist';
 
-  syncVisibility();
   bind();
   await detectTab();
   renderHistory();
-  refreshClaudeInfo();
-}
-
-async function refreshClaudeInfo() {
-  const r = await new Promise((resolve) => {
-    chrome.runtime.sendMessage({ type: 'ECO_LLM_STATUS' }, (resp) => {
-      void chrome.runtime.lastError;
-      resolve(resp || null);
-    });
-  });
-  const note = $('claudeNote');
-  if (!r || !r.ok) {
-    note.textContent = 'Không đọc được cấu hình.';
-    return;
-  }
-  if (!r.configured) {
-    note.textContent = 'Chưa có key. Tạo config.local.js từ config.example.js.';
-    return;
-  }
-  note.textContent =
-    r.model +
-    ' → ' +
-    r.smartModel +
-    ' · ' +
-    r.keyCount +
-    ' key · đang dùng key #' +
-    r.activeKey +
-    (r.lastError ? ' · lỗi: ' + r.lastError : '');
-}
-
-function syncVisibility() {
-  $('thresholdField').style.display = $('autoSelect').checked ? 'flex' : 'none';
-  $('apiBlock').hidden = $('provider').value !== 'api';
 }
 
 async function detectTab() {
@@ -128,7 +81,7 @@ async function detectTab() {
   }
 
   $('btnAdvance').disabled = !ping;
-  $('btnScan').disabled = !ping;
+  $('btnAskClaude').disabled = !ping;
   startPolling();
 }
 
@@ -144,13 +97,14 @@ async function refreshStatus() {
     $('stTimer').textContent = '—';
     $('stAdvance').textContent = '—';
     $('stQuiz').textContent = '—';
+    $('stAgent').textContent = '—';
     return;
   }
   const t = st.timer || {};
   if (t.noCountdown) {
     $('stTimer').textContent = 'không cần chờ';
   } else if (t.hasTimer) {
-    $('stTimer').textContent = 'còn ' + ECO.fmtSeconds(t.remaining) + (t.source ? ' · ' + t.source : '');
+    $('stTimer').textContent = 'còn ' + ECO.fmtSeconds(t.remaining);
   } else {
     $('stTimer').textContent = 'chưa thấy đồng hồ';
   }
@@ -162,8 +116,7 @@ async function refreshStatus() {
 
   const q = st.quiz || {};
   if (q.suggestion) {
-    $('stQuiz').textContent =
-      q.suggestion.letter + ' · ' + q.suggestion.confidence + '% · ' + q.suggestion.source;
+    $('stQuiz').textContent = q.suggestion.letter + ' · ' + q.suggestion.confidence + '%';
   } else if (q.hasQuestion) {
     $('stQuiz').textContent = 'đã đọc câu hỏi, chưa có gợi ý';
   } else {
@@ -172,7 +125,8 @@ async function refreshStatus() {
 
   const ag = st.agent || {};
   if (ag.running) {
-    $('stAgent').textContent = (ag.mode === 'auto' ? 'tự chọn' : 'gợi ý') + ' · ' + ag.steps + ' bước';
+    $('stAgent').textContent =
+      (ag.mode === 'auto' ? 'tự chọn' : 'đang gợi ý') + (ag.lastAction ? ' · ' + ag.lastAction : '');
   } else if (ag.mode && ag.mode !== 'off') {
     $('stAgent').textContent = 'đang tắt · ' + (ag.lastError || 'chưa chạy');
   } else {
@@ -250,7 +204,7 @@ async function copyQuestion() {
     await navigator.clipboard.writeText(text);
     $('quizNote').textContent = 'Đã copy. Dán vào WorkBuddy, rồi dán đáp án (A/B/C/D) vào ô trên.';
   } catch (e) {
-    $('quizNote').textContent = 'Không copy được. Bấm "Quét trang" để lấy nội dung thủ công.';
+    $('quizNote').textContent = 'Không copy được. Thử copy tay câu hỏi trên trang.';
   }
 }
 
@@ -260,6 +214,7 @@ function bind() {
   $('enabled').addEventListener('change', (e) => save({ enabled: e.target.checked }));
 
   $('autoAdvance').addEventListener('change', (e) => save({ autoAdvance: e.target.checked }));
+  $('autoScroll').addEventListener('change', (e) => save({ autoScroll: e.target.checked }));
 
   $('bufferSeconds').addEventListener('change', (e) => {
     const v = ECO.clamp(parseInt(e.target.value, 10) || 0, 0, 60);
@@ -268,88 +223,16 @@ function bind() {
   });
 
   $('quizAssist').addEventListener('change', (e) => save({ quizAssist: e.target.checked }));
+  $('agentMode').addEventListener('change', (e) => save({ agentMode: e.target.value }));
 
-  $('autoSelect').addEventListener('change', (e) => {
-    save({ autoSelect: e.target.checked }).then(syncVisibility);
-  });
-
-  $('autoSelectThreshold').addEventListener('input', (e) => {
-    $('thresholdValue').textContent = e.target.value;
-  });
-  $('autoSelectThreshold').addEventListener('change', (e) => {
-    save({ autoSelectThreshold: parseInt(e.target.value, 10) });
-  });
-
-  $('showHud').addEventListener('change', (e) => save({ showHud: e.target.checked }));
-  $('logHistory').addEventListener('change', (e) => save({ logHistory: e.target.checked }));
-  $('debug').addEventListener('change', (e) => save({ debug: e.target.checked }));
-
-  $('provider').addEventListener('change', (e) => {
-    save({ provider: e.target.value }).then(syncVisibility);
-  });
-
-  $('agentMode').addEventListener('change', (e) => {
-    const mode = e.target.value;
-    save({ agentMode: mode });
-    $('agentNote').textContent =
-      mode === 'auto'
-        ? 'Agent sẽ tự bấm đáp án. Chỉ dùng khi ôn tập, không dùng khi thi thật.'
-        : 'Chỉ dùng khi ôn tập. Không tự nộp bài.';
-  });
-
-  $('useVision').addEventListener('change', (e) => save({ useVision: e.target.checked }));
-
-  $('escalateBelow').addEventListener('change', (e) => {
-    const v = ECO.clamp(parseInt(e.target.value, 10) || 0, 0, 100);
-    e.target.value = v;
-    save({ escalateBelow: v });
-  });
-
-  $('btnTestClaude').addEventListener('click', async () => {
-    const btn = $('btnTestClaude');
-    btn.disabled = true;
-    $('claudeNote').textContent = 'Đang gọi Claude…';
-    const r = await new Promise((resolve) => {
-      chrome.runtime.sendMessage({ type: 'ECO_LLM_TEST' }, (resp) => {
-        void chrome.runtime.lastError;
-        resolve(resp || null);
-      });
-    });
-    btn.disabled = false;
-    if (!r) {
-      $('claudeNote').textContent = 'Không có phản hồi từ background.';
-      return;
-    }
-    if (!r.ok) {
-      $('claudeNote').textContent = 'Lỗi: ' + (r.error || 'không rõ');
-      return;
-    }
-    $('claudeNote').textContent =
-      'OK · ' +
-      (r.model || '') +
-      ' · ' +
-      r.ms +
-      'ms · đáp án ' +
-      String.fromCharCode(65 + r.suggestion.index) +
-      ' (' +
-      r.suggestion.confidence +
-      '%)';
-  });
-
-  ['apiBaseUrl', 'apiModel', 'apiKey', 'apiHeaders'].forEach((id) => {
-    $(id).addEventListener('change', (e) => {
-      const patch = {};
-      patch[id] = e.target.value.trim();
-      save(patch);
-    });
-  });
-
-  ['selNext', 'selTimer', 'selQuestion', 'selAnswers'].forEach((id) => {
-    $(id).addEventListener('change', (e) => {
-      const key = id.replace('sel', '').toLowerCase();
-      const selectors = Object.assign({}, settings.selectors || {}, { [key]: e.target.value.trim() });
-      save({ selectors });
-    });
+  $('btnAskClaude').addEventListener('click', async () => {
+    $('btnAskClaude').disabled = true;
+    const r = await sendToTab({ type: 'ECO_QUIZ_NOW' });
+    $('btnAskClaude').disabled = false;
+    if (!r) setHint('Không gửi được lệnh. Tải lại trang rồi thử lại.');
+    else if (!r.ok) setHint('Chưa thấy câu trắc nghiệm trên trang này.');
+    else setHint('');
+    refreshStatus();
   });
 
   $('btnAdvance').addEventListener('click', async () => {
@@ -384,53 +267,6 @@ function bind() {
     const idx = m[1].toUpperCase().charCodeAt(0) - 65;
     pickOption(idx);
     e.target.value = '';
-  });
-
-  $('btnScan').addEventListener('click', async () => {
-    const r = await sendToTab({ type: 'ECO_SCAN' });
-    const out = $('scanOut');
-    if (!r) {
-      out.hidden = false;
-      out.textContent = 'Không nhận được phản hồi từ trang. Tải lại trang rồi thử lại.';
-      return;
-    }
-    out.hidden = false;
-    out.textContent = JSON.stringify(r.report, null, 2).slice(0, 6000);
-  });
-
-  $('btnSaveApi').addEventListener('click', async () => {
-    const url = $('apiBaseUrl').value.trim();
-    const note = $('apiNote');
-    if (!url) {
-      note.textContent = 'Nhập endpoint trước.';
-      return;
-    }
-    let origin;
-    try {
-      origin = new URL(url).origin + '/*';
-    } catch (e) {
-      note.textContent = 'Endpoint không hợp lệ.';
-      return;
-    }
-    const granted = await new Promise((resolve) => {
-      chrome.permissions.request({ origins: [origin] }, (ok) => {
-        resolve(!!ok && !chrome.runtime.lastError);
-      });
-    });
-    if (!granted) {
-      note.textContent = 'Bạn chưa cấp quyền cho ' + origin + '. Agent chỉ dùng được chế độ cục bộ.';
-      return;
-    }
-    await save({
-      apiBaseUrl: url,
-      apiModel: $('apiModel').value.trim(),
-      apiKey: $('apiKey').value.trim(),
-      apiHeaders: $('apiHeaders').value.trim(),
-      provider: 'api'
-    });
-    $('provider').value = 'api';
-    syncVisibility();
-    note.textContent = 'Đã lưu. Agent sẽ gọi API cho các câu chưa có trong kho.';
   });
 
   $('btnReset').addEventListener('click', async () => {

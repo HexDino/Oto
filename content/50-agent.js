@@ -20,12 +20,13 @@
     this.answered = {};
     this.lastAction = '';
     this.lastError = '';
+    this.idleTicks = 0;
   }
 
   Agent.prototype.start = function () {
     if (this.timer) return;
     var self = this;
-    var interval = Math.max(700, Number(ECO.settings.agentIntervalMs) || 1500);
+    var interval = Math.max(1500, Number(ECO.settings.agentIntervalMs) || 2500);
     this.running = true;
     this.timer = setInterval(function () {
       self.step();
@@ -46,6 +47,7 @@
     this.answered = {};
     this.lastError = '';
     this.lastAction = '';
+    this.idleTicks = 0;
   };
 
   Agent.prototype.step = function () {
@@ -60,31 +62,40 @@
       return;
     }
 
-    var quiz = (ECO.quiz && ECO.quiz.current) || (ECO.quiz ? ECO.quiz.scan() : null);
-    if (!quiz || !quiz.question) return;
+    var quiz = ECO.quiz ? ECO.quiz.scan() : null;
+    if (!quiz || !quiz.options || quiz.options.length < 2) {
+      this.idleTicks += 1;
+      return;
+    }
+    this.idleTicks = 0;
     if (this.answered[quiz.signature]) return;
 
     if (Object.keys(this.answered).length > 300) this.answered = {};
 
     this.busy = true;
-    this.answered[quiz.signature] = true;
-    this.steps += 1;
 
     ECO.quiz
       .evaluate()
       .then(function (sug) {
         self.busy = false;
-        if (!sug) return;
+        // Đánh dấu đã xử lý cả khi không gợi ý — tránh gọi lại Claude trên cùng slide
+        self.answered[quiz.signature] = true;
+        if (!sug) {
+          self.lastAction = 'Không phải câu hỏi / chưa có gợi ý chắc';
+          return;
+        }
+        self.steps += 1;
         var letter = ECO.engine.letterOf(sug.index);
-        self.lastAction = 'Đáp án ' + letter + ' · ' + sug.confidence + '% · ' + sug.source;
+        self.lastAction = 'Đáp án ' + letter + ' · ' + sug.confidence + '%';
         if (ECO.hud) ECO.hud.quiz('Agent: ' + letter + ' · ' + sug.confidence + '%');
-        if (ECO.settings.agentMode === 'auto') {
+        if (ECO.settings.agentMode === 'auto' && sug.confidence >= 80) {
           var picked = ECO.quiz.pick(sug.index, true);
           self.lastAction += picked ? ' — đã chọn' : ' — đã chọn trước đó';
         }
       })
       .catch(function (e) {
         self.busy = false;
+        self.answered[quiz.signature] = true;
         self.lastError = String((e && e.message) || e);
         if (ECO.hud) ECO.hud.note('Agent lỗi: ' + self.lastError, 'warn');
       });

@@ -5,6 +5,8 @@
   if (!ECO || ECO.Quiz) return;
 
   var OPTION_HINT = [
+    '.o_wslides_js_quiz_answer',
+    '.o_wslides_quiz_answer',
     '[class*="answer"]',
     '[class*="option"]',
     '[class*="choice"]',
@@ -19,6 +21,8 @@
   ].join(',');
 
   var QUESTION_HINT = [
+    '.o_wslides_js_quiz_question',
+    '.o_wslides_quiz_question',
     '[class*="question"]',
     '[class*="cau-hoi"]',
     '[class*="quiz-title"]',
@@ -31,12 +35,55 @@
     'strong'
   ].join(',');
 
-  // gate for the no-radio fallback, so random lists never get "highlighted"
+  // Chỉ nhận câu hỏi trắc nghiệm thật — không nhận tiêu đề bài / danh sách điều kiện.
   function looksLikeQuestion(text) {
     var t = ECO.norm(text || '');
     if (t.length < 12) return false;
-    return /\?|^cau \d+|cau hoi|chon (dap an|phuong an|cau)|dap an (nao|dung)|theo (quy dinh|luat)|khi (tham gia|dang|dieu khien)|truong hop nao/.test(
+    if (looksLikeLessonHeading(t)) return false;
+    if (/\?/.test(text || '')) return true;
+    return /(?:^|\b)(cau\s*\d+|cau hoi|chon (dap an|phuong an)|dap an nao|truong hop nao|y nao (sau day )?dung|phuong an nao)\b/.test(
       t
+    );
+  }
+
+  function looksLikeLessonHeading(text) {
+    var t = ECO.norm(text || '');
+    return /^(?:\d+(\.\d+)*\.?\s+)?(dieu kien|yeu cau|quy dinh|noi dung|muc tieu|huong dan|ghi nho|luu y|phan \d+|chuong \d+)\b/.test(
+      t
+    );
+  }
+
+  // Danh sách a) b) c) … trong bài lý thuyết (không phải 4 đáp án).
+  function isInfoLetterList(parent) {
+    if (!parent) return false;
+    var kids = parent.children ? Array.prototype.slice.call(parent.children) : [];
+    var letters = [];
+    kids.forEach(function (el) {
+      if (!ECO.dom.isVisible(el)) return;
+      var t = ECO.dom.textOf(el).replace(/\s+/g, ' ').trim();
+      var m = t.match(/^([A-Ha-h])[\).:\-]\s+\S/);
+      if (m) letters.push(m[1].toUpperCase());
+    });
+    if (letters.length > 4) return true;
+    for (var i = 0; i < letters.length; i++) {
+      if (letters[i].charCodeAt(0) > 68) return true; // E/F/G/H → danh sách dài, không phải A–D
+    }
+    var blob = ECO.norm(ECO.dom.textOf(parent)).slice(0, 400);
+    if (
+      /(dieu kien|yeu cau|quy dinh|xe .+ phai|phai dam bao|gom cac|bao gom|cac truong hop sau)\b/.test(
+        blob
+      ) &&
+      !/\?|chon dap an|cau hoi|dap an nao/.test(blob)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function inQuizShell(el) {
+    if (!el || !el.closest) return false;
+    return !!el.closest(
+      '.o_wslides_js_quiz_container, .o_wslides_js_quiz_question, .o_wslides_quiz, [class*="o_wslides_js_quiz"], form[class*="quiz"], fieldset'
     );
   }
 
@@ -46,6 +93,7 @@
     this.historyId = null;
     this.lastSignature = '';
     this.evaluating = false;
+    this._evalP = null;
     this.resultTimer = null;
     this.autoPicked = false;
   }
@@ -60,7 +108,17 @@
   };
 
   Quiz.prototype.collectInputs = function () {
-    var list = ECO.dom.queryAll('input[type="radio"], input[type="checkbox"]').filter(ECO.dom.isVisible);
+    var list = ECO.dom
+      .queryAll('input[type="radio"], input[type="checkbox"]')
+      .filter(function (inp) {
+        if (!ECO.dom.isVisible(inp)) return false;
+        // Ưu tiên input trong khối quiz; bỏ radio rải rác của form khác
+        return inQuizShell(inp) || !!inp.closest('fieldset, form, [class*="quiz"], [class*="question"]');
+      });
+    if (!list.length) {
+      // Fallback: mọi radio visible, nhưng chỉ khi ≥2 cùng name và có vẻ quiz
+      list = ECO.dom.queryAll('input[type="radio"], input[type="checkbox"]').filter(ECO.dom.isVisible);
+    }
     if (!list.length) return [];
     var groups = new Map();
     list.forEach(function (inp) {
@@ -92,6 +150,30 @@
     var best = [];
     byParent.forEach(function (arr) {
       if (arr.length >= 2 && arr.length <= 8 && arr.length > best.length) best = arr;
+    });
+    return best;
+  };
+
+  Quiz.prototype.collectLetterOptions = function () {
+    var nodes = ECO.dom.queryAll(
+      'li, label, p, .list-group-item, [class*="answer"], [class*="option"]'
+    );
+    var hits = nodes.filter(function (el) {
+      if (!ECO.dom.isVisible(el)) return false;
+      if (el.querySelector && el.querySelector('li, label')) return false;
+      var t = ECO.dom.textOf(el).replace(/\s+/g, ' ').trim();
+      return /^[A-Da-d][\).:\-]\s+\S/.test(t) && t.length <= 300;
+    });
+    var byParent = new Map();
+    hits.forEach(function (el) {
+      var p = el.parentElement;
+      if (!p || isInfoLetterList(p)) return;
+      if (!byParent.has(p)) byParent.set(p, []);
+      byParent.get(p).push(el);
+    });
+    var best = [];
+    byParent.forEach(function (arr) {
+      if (arr.length >= 2 && arr.length <= 4 && arr.length > best.length) best = arr;
     });
     return best;
   };
@@ -137,11 +219,27 @@
     return text.trim();
   };
 
+  Quiz.prototype.rejectScan = function () {
+    this.clearHighlight();
+    this.clearStrayHighlights();
+    this.current = null;
+    this.suggestion = null;
+    return null;
+  };
+
+  Quiz.prototype.clearStrayHighlights = function () {
+    ECO.dom.queryAll('.eco-suggest').forEach(function (el) {
+      el.classList.remove('eco-suggest');
+      el.removeAttribute('data-eco-badge');
+    });
+  };
+
   Quiz.prototype.scan = function () {
     var inputs = this.collectInputs();
     var rows = [];
     var optionTexts = [];
     var container = null;
+    var usedFallback = false;
 
     if (inputs.length >= 2) {
       rows = inputs.map(this.optionRow, this);
@@ -150,10 +248,25 @@
         if (!t) t = ECO.dom.textOf(inputs[i]);
         return t.replace(/\s+/g, ' ').trim();
       });
-      container = inputs[0].closest('fieldset, form, [class*="quiz"], [class*="question"]') || inputs[0].parentElement;
+      container =
+        inputs[0].closest(
+          '.o_wslides_js_quiz_container, fieldset, form, [class*="quiz"], [class*="question"]'
+        ) || inputs[0].parentElement;
     } else {
+      usedFallback = true;
       var custom = ECO.settings.selectors && ECO.settings.selectors.answers;
-      var els = custom ? ECO.dom.queryAll(custom) : this.collectFallbackOptions();
+      var els = custom ? ECO.dom.queryAll(custom) : [];
+      if (els.length < 2) {
+        // Chỉ lấy list chữ khi nằm trong khối quiz Odoo — tránh a) b) c) của bài lý thuyết
+        els = this.collectFallbackOptions().filter(function (el) {
+          return inQuizShell(el);
+        });
+      }
+      if (els.length < 2) {
+        els = this.collectLetterOptions().filter(function (el) {
+          return inQuizShell(el);
+        });
+      }
       if (els.length >= 2) {
         rows = els;
         optionTexts = els.map(function (el) {
@@ -163,22 +276,38 @@
       }
     }
 
-    if (!rows.length) {
-      this.current = null;
-      return null;
-    }
+    if (!rows.length) return this.rejectScan();
+    if (container && isInfoLetterList(container)) return this.rejectScan();
 
     var question = this.findQuestionText(container || document, optionTexts);
-    var usedFallback = inputs.length < 2;
-
-    if (usedFallback && !looksLikeQuestion(question)) {
-      this.current = null;
-      return null;
-    }
     if (!question) {
-      var heading = ECO.dom.queryAll('h1, h2, h3, h4, .o_wslides_lesson_title').filter(ECO.dom.isVisible)[0];
+      var heading = ECO.dom
+        .queryAll(
+          '.o_wslides_js_quiz_question, h1, h2, h3, h4, .o_wslides_lesson_title'
+        )
+        .filter(ECO.dom.isVisible)[0];
       question = heading ? ECO.dom.textOf(heading) : '';
     }
+
+    if (looksLikeLessonHeading(question)) return this.rejectScan();
+
+    var shelled = inQuizShell(rows[0]) || inQuizShell(container) || (!usedFallback && inQuizShell(inputs[0]));
+
+    // Không có radio → bắt buộc khối quiz + câu hỏi thật
+    if (usedFallback) {
+      if (!looksLikeQuestion(question)) return this.rejectScan();
+      if (!shelled) return this.rejectScan();
+    }
+
+    // Có radio nhưng không trong quiz shell → vẫn cần dấu hiệu câu hỏi thật
+    if (!usedFallback && !shelled && !looksLikeQuestion(question)) {
+      return this.rejectScan();
+    }
+
+    if (!question && optionTexts.length >= 2 && shelled) {
+      question = 'Đọc câu hỏi trên ảnh.';
+    }
+    if (!question) return this.rejectScan();
 
     var signature = ECO.hash(ECO.norm(question) + '|' + optionTexts.join('|'));
     this.current = {
@@ -265,6 +394,57 @@
     }
   };
 
+  Quiz.prototype.lessonCrop = function () {
+    var quiz = this.current;
+    var el =
+      (quiz && quiz.container) ||
+      document.querySelector(
+        '.o_wslides_js_quiz_container, .o_wslides_js_quiz_question, .o_wslides_fs_content, .o_wslides_lesson_content, .o_wslides_lesson_main, main'
+      ) ||
+      document.body;
+    var r = el.getBoundingClientRect();
+    var x = Math.max(0, r.left);
+    var y = Math.max(0, r.top - 24);
+    var w = Math.min(window.innerWidth - x, Math.max(r.width, 200));
+    var h = Math.min(window.innerHeight - y, r.height + 24);
+    if (w < 100 || h < 80) {
+      return {
+        x: 0,
+        y: 0,
+        w: window.innerWidth,
+        h: window.innerHeight,
+        vw: window.innerWidth,
+        vh: window.innerHeight
+      };
+    }
+    return { x: x, y: y, w: w, h: h, vw: window.innerWidth, vh: window.innerHeight };
+  };
+
+  Quiz.prototype.captureLesson = function () {
+    if (document.hidden) return Promise.resolve(null);
+    return ECO.sendBg({ type: 'ECO_CAPTURE_TAB', crop: this.lessonCrop() }).then(function (resp) {
+      if (resp && resp.ok && resp.image && resp.image.data) return resp.image;
+      ECO.log('capture failed', resp && resp.error);
+      return null;
+    });
+  };
+
+  Quiz.prototype.needsVision = function (quiz) {
+    if (ECO.settings.useVision === false) return false;
+    var root = (quiz && quiz.container) || document;
+    var media = ECO.dom.queryAll('img, canvas, svg', root).filter(function (el) {
+      if (!ECO.dom.isVisible(el)) return false;
+      var r = el.getBoundingClientRect();
+      return r.width >= 70 && r.height >= 40;
+    });
+    if (media.length) return true;
+    if (!quiz.question || quiz.question.length < 24) return true;
+    var shortOpts = (quiz.options || []).filter(function (o) {
+      return String(o || '').replace(/^[A-Da-d][\).:\-]\s*/, '').length < 10;
+    }).length;
+    return shortOpts >= 2;
+  };
+
   Quiz.prototype.askClaude = function (quiz, tier, image) {
     return ECO.sendBg({
       type: 'ECO_LLM_ANSWER',
@@ -277,92 +457,93 @@
 
   Quiz.prototype.resolveSuggestion = function (quiz) {
     var self = this;
-    var provider = ECO.settings.provider;
-    var localFallback = function () {
-      return ECO.engine.suggest(quiz.question, quiz.options);
+
+    // Không tô bằng heuristic đoán (~50%) — chỉ KB đã xác nhận hoặc Claude.
+    var afterKb = function () {
+      return self.captureLesson().then(function (shot) {
+        var image = shot || self.grabImage();
+        return self.askClaude(quiz, 'smart', image).then(function (resp) {
+          if (resp && resp.ok && resp.suggestion) {
+            var s = resp.suggestion;
+            if (s.index < 0 || s.index >= quiz.options.length) return null;
+            // Bỏ gợi ý yếu / model không chắc
+            if (Number(s.confidence) < 55) {
+              ECO.log('bỏ gợi ý tin cậy thấp', s.confidence);
+              return null;
+            }
+            return s;
+          }
+          ECO.log('gợi ý lỗi', resp && resp.error);
+          return null;
+        });
+      });
     };
 
-    if (provider === 'api') {
-      return ECO.sendBg({
-        type: 'ECO_API_SUGGEST',
-        question: quiz.question,
-        options: quiz.options
-      }).then(function (resp) {
-        if (resp && resp.ok && resp.suggestion) {
-          var s = resp.suggestion;
-          if (s.index >= 0 && s.index < quiz.options.length) return s;
+    return ECO.kb
+      .get(ECO.engine.kbKey(quiz.question))
+      .then(function (hit) {
+        if (hit && Number.isInteger(hit.answer) && hit.answer >= 0 && hit.answer < quiz.options.length) {
+          return {
+            index: hit.answer,
+            confidence: hit.confidence || 96,
+            explanation: hit.explanation || 'Đã ghi nhớ đáp án đúng cho câu này từ lần làm trước.',
+            source: 'kb'
+          };
         }
-        if (ECO.hud) {
-          ECO.hud.toast('API lỗi: ' + ((resp && resp.error) || 'không rõ') + ' — dùng suy luận cục bộ', 'warn');
-        }
-        return localFallback();
+        return afterKb();
+      })
+      .catch(function () {
+        return afterKb();
       });
-    }
-
-    if (provider !== 'claude') return localFallback();
-
-    // có ảnh thì đi thẳng model mạnh (vision), không có thì model nhanh
-    var image = ECO.settings.useVision ? this.grabImage() : null;
-    var tier = image ? 'smart' : 'fast';
-    if (image && ECO.hud) ECO.hud.toast('Đã gửi ảnh câu hỏi cho model mạnh');
-
-    return this.askClaude(quiz, tier, image).then(function (resp) {
-      if (!resp || !resp.ok || !resp.suggestion) {
-        if (ECO.hud) {
-          ECO.hud.toast('Claude lỗi: ' + ((resp && resp.error) || 'không rõ') + ' — dùng suy luận cục bộ', 'warn');
-        }
-        return localFallback();
-      }
-
-      var s = resp.suggestion;
-      var threshold = Number(ECO.settings.escalateBelow) || 70;
-      if (tier === 'fast' && s.confidence < threshold) {
-        if (ECO.hud) ECO.hud.toast('Tin cậy thấp (' + s.confidence + '%) — hỏi lại model mạnh');
-        return self.askClaude(quiz, 'smart', image).then(function (r2) {
-          if (r2 && r2.ok && r2.suggestion) return r2.suggestion;
-          return s;
-        });
-      }
-      return s;
-    });
   };
 
-  Quiz.prototype.evaluate = function () {
+  Quiz.prototype.evaluate = function (force) {
     var self = this;
+    if (this._evalP && !force) return this._evalP;
     var quiz = this.scan();
-    if (!quiz || !quiz.question) {
+    if (!quiz || !(quiz.question || (quiz.options && quiz.options.length >= 2))) {
       if (ECO.hud) ECO.hud.quiz('Chưa thấy câu hỏi');
       return Promise.resolve(null);
     }
-    if (quiz.signature === this.lastSignature && this.suggestion) return Promise.resolve(this.suggestion);
+    if (!force && quiz.signature === this.lastSignature && this.suggestion) {
+      return Promise.resolve(this.suggestion);
+    }
     this.lastSignature = quiz.signature;
+    this.evaluating = true;
 
-    return this.resolveSuggestion(quiz).then(function (sug) {
-      if (!self.current || self.current.signature !== quiz.signature) return null;
-      if (!sug) return null;
+    this._evalP = this.resolveSuggestion(quiz)
+      .then(function (sug) {
+        if (!self.current || self.current.signature !== quiz.signature) return null;
+        if (!sug) return null;
 
-      self.suggestion = sug;
-      self.applyHighlight(sug.index, sug.confidence, sug.explanation);
-      if (ECO.hud) ECO.hud.quiz(ECO.engine.letterOf(sug.index) + ' · ' + sug.confidence + '% · ' + sug.source);
+        self.suggestion = sug;
+        self.applyHighlight(sug.index, sug.confidence, sug.explanation);
+        if (ECO.hud) ECO.hud.quiz(ECO.engine.letterOf(sug.index) + ' · ' + sug.confidence + '%');
 
-      return ECO.history
-        .add({
-          question: quiz.question,
-          options: quiz.options,
-          suggestedIndex: sug.index,
-          confidence: sug.confidence,
-          explanation: sug.explanation,
-          source: sug.source
-        })
-        .then(function (item) {
-          self.historyId = item ? item.id : null;
-          self.watchResult();
-          if (ECO.settings.autoSelect && sug.confidence >= ECO.settings.autoSelectThreshold) {
-            self.pick(sug.index, true);
-          }
-          return sug;
-        });
-    });
+        return ECO.history
+          .add({
+            question: quiz.question,
+            options: quiz.options,
+            suggestedIndex: sug.index,
+            confidence: sug.confidence,
+            explanation: sug.explanation,
+            source: sug.source
+          })
+          .then(function (item) {
+            self.historyId = item ? item.id : null;
+            self.watchResult();
+            if (ECO.settings.autoSelect && sug.confidence >= ECO.settings.autoSelectThreshold) {
+              self.pick(sug.index, true);
+            }
+            return sug;
+          });
+      })
+      .finally(function () {
+        self.evaluating = false;
+        self._evalP = null;
+      });
+
+    return this._evalP;
   };
 
   Quiz.prototype.pick = function (index, automated) {
@@ -444,7 +625,7 @@
 
   Quiz.prototype.status = function () {
     return {
-      hasQuestion: !!(this.current && this.current.question),
+      hasQuestion: !!(this.current && this.current.options && this.current.options.length >= 2),
       question: this.current ? this.current.question.slice(0, 160) : '',
       options: this.current ? this.current.options.slice(0, 8) : [],
       suggestion: this.suggestion

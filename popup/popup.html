@@ -34,7 +34,7 @@
         <span class="value" id="stQuiz">—</span>
       </div>
       <div class="status-row">
-        <span class="label">Agent</span>
+        <span class="label">Gợi ý</span>
         <span class="value" id="stAgent">—</span>
       </div>
       <p class="hint" id="hint">Mở trang học để agent hoạt động.</p>
@@ -65,15 +65,17 @@
 
         <div class="card">
           <label class="row">
-            <span class="row-text">
-              <b>Tự động chuyển bài</b>
-              <small>Hết giờ đếm ngược → bấm nút chuyển bài (xử lý cả popup xác nhận).</small>
-            </span>
+            <span class="row-text"><b>Tự động chuyển bài</b></span>
             <input type="checkbox" class="sw" id="autoAdvance" />
           </label>
 
+          <label class="row">
+            <span class="row-text"><b>Tự cuộn trang</b></span>
+            <input type="checkbox" class="sw" id="autoScroll" />
+          </label>
+
           <div class="field inline">
-            <label for="bufferSeconds">Thời gian đệm trước khi chuyển</label>
+            <label for="bufferSeconds">Đệm trước khi chuyển</label>
             <div class="unit">
               <input type="number" id="bufferSeconds" min="0" max="60" step="1" />
               <span>giây</span>
@@ -81,139 +83,28 @@
           </div>
 
           <label class="row">
-            <span class="row-text">
-              <b>Gợi ý đáp án</b>
-              <small>Đọc câu hỏi + đáp án, tô sáng lựa chọn kèm độ tin cậy.</small>
-            </span>
+            <span class="row-text"><b>Gợi ý đáp án</b></span>
             <input type="checkbox" class="sw" id="quizAssist" />
           </label>
 
-          <label class="row">
-            <span class="row-text">
-              <b>Tự động chọn đáp án</b>
-              <small>Chỉ chọn khi độ tin cậy ≥ ngưỡng. Mặc định tắt.</small>
-            </span>
-            <input type="checkbox" class="sw" id="autoSelect" />
-          </label>
-
           <div class="field">
-            <label for="agentMode">Agent tự trả lời (Claude Haiku 5.5)</label>
+            <label for="agentMode">Tự trả lời</label>
             <select id="agentMode">
               <option value="off">Tắt</option>
               <option value="assist">Chỉ gợi ý, không bấm</option>
               <option value="auto">Tự chọn đáp án</option>
             </select>
-            <small class="note" id="agentNote">Chỉ dùng khi ôn tập. Không tự nộp bài.</small>
           </div>
-
-          <div class="field" id="thresholdField">
-            <label for="autoSelectThreshold">
-              Ngưỡng tự chọn: <b id="thresholdValue">80</b>%
-            </label>
-            <input type="range" id="autoSelectThreshold" min="50" max="100" step="5" />
-          </div>
-
-          <label class="row">
-            <span class="row-text">
-              <b>Bảng nổi trên trang</b>
-              <small>Hiện trạng thái + nút chuyển bài ở góc phải dưới.</small>
-            </span>
-            <input type="checkbox" class="sw" id="showHud" />
-          </label>
 
           <div class="actions">
             <button class="btn primary" id="btnAdvance">Chuyển bài ngay</button>
-            <button class="btn" id="btnScan">Quét trang</button>
+            <button class="btn" id="btnAskClaude">Gợi ý lại</button>
           </div>
         </div>
-
-        <pre class="scan" id="scanOut" hidden></pre>
       </section>
 
       <section class="panel" data-panel="settings" hidden>
         <div class="card">
-          <div class="field">
-            <label for="provider">Nguồn gợi ý</label>
-            <select id="provider">
-              <option value="local">Cục bộ (heuristic + kho đã học)</option>
-              <option value="claude">Claude Haiku 5.5 (key trong config.local.js)</option>
-              <option value="api">API LLM (OpenAI-compatible)</option>
-            </select>
-            <small class="note">Cục bộ không gửi dữ liệu ra ngoài. Chọn API chỉ khi bạn tự cấu hình endpoint.</small>
-          </div>
-
-          <div class="field">
-            <label>Kiểm tra Claude</label>
-            <button class="btn small" id="btnTestClaude">Test Claude</button>
-            <p class="note" id="claudeNote">—</p>
-          </div>
-
-          <label class="row">
-            <span class="row-text">
-              <b>Gửi ảnh câu hỏi cho model mạnh</b>
-              <small>Câu có ảnh biển báo sẽ dùng model vision (đắt hơn Haiku).</small>
-            </span>
-            <input type="checkbox" class="sw" id="useVision" />
-          </label>
-
-          <div class="field inline">
-            <label for="escalateBelow">Hỏi lại model mạnh khi tin cậy dưới</label>
-            <div class="unit">
-              <input type="number" id="escalateBelow" min="0" max="100" step="5" />
-              <span>%</span>
-            </div>
-          </div>
-
-          <div id="apiBlock" hidden>
-            <div class="field">
-              <label for="apiBaseUrl">Endpoint</label>
-              <input type="text" id="apiBaseUrl" placeholder="https://api.example.com/v1" />
-            </div>
-            <div class="field">
-              <label for="apiModel">Model</label>
-              <input type="text" id="apiModel" placeholder="gpt-4o-mini" />
-            </div>
-            <div class="field">
-              <label for="apiKey">API key</label>
-              <input type="password" id="apiKey" placeholder="sk-..." autocomplete="off" />
-            </div>
-            <div class="field">
-              <label for="apiHeaders">Header phụ (JSON, tùy chọn)</label>
-              <input type="text" id="apiHeaders" placeholder='{"x-api-key":"..."}' />
-            </div>
-            <button class="btn" id="btnSaveApi">Lưu &amp; cấp quyền truy cập API</button>
-            <p class="note" id="apiNote"></p>
-          </div>
-
-          <hr />
-
-          <div class="field">
-            <label for="selNext">Selector nút chuyển bài (tùy chọn)</label>
-            <input type="text" id="selNext" placeholder="a.next-slide" />
-          </div>
-          <div class="field">
-            <label for="selTimer">Selector đồng hồ (tùy chọn)</label>
-            <input type="text" id="selTimer" placeholder=".countdown" />
-          </div>
-          <div class="field">
-            <label for="selQuestion">Selector câu hỏi (tùy chọn)</label>
-            <input type="text" id="selQuestion" placeholder=".question-title" />
-          </div>
-          <div class="field">
-            <label for="selAnswers">Selector đáp án (tùy chọn)</label>
-            <input type="text" id="selAnswers" placeholder=".answer-item" />
-          </div>
-
-          <label class="row">
-            <span class="row-text"><b>Ghi log lịch sử</b><small>Lưu câu hỏi + đáp án đã gợi ý để ôn tập.</small></span>
-            <input type="checkbox" class="sw" id="logHistory" />
-          </label>
-
-          <label class="row">
-            <span class="row-text"><b>Debug log</b><small>In chi tiết ra console của trang.</small></span>
-            <input type="checkbox" class="sw" id="debug" />
-          </label>
-
           <button class="btn danger" id="btnReset">Khôi phục mặc định</button>
         </div>
       </section>

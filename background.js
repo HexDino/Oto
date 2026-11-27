@@ -1,11 +1,7 @@
 /* EcoTek Study Agent - service worker: defaults, badge, optional LLM proxy */
 'use strict';
 
-try {
-  importScripts('config.local.js');
-} catch (e) {
-  console.warn('[EcoTek] config.local.js chưa có — provider Claude sẽ tắt');
-}
+importScripts('config.js');
 
 const CLAUDE = (self.ECO_CONFIG && self.ECO_CONFIG.claude) || {};
 const claudeKeyState = { index: 0, lastError: '', lastUsedAt: 0, lastModel: '' };
@@ -14,19 +10,20 @@ let notifSeq = 0;
 const DEFAULTS = {
   enabled: true,
   autoAdvance: true,
+  autoScroll: true,
   bufferSeconds: 3,
   quizAssist: true,
   autoSelect: false,
   autoSelectThreshold: 80,
-  agentMode: 'off',
-  agentIntervalMs: 1500,
+  agentMode: 'assist',
+  agentIntervalMs: 2500,
   agentMaxSteps: 200,
   useVision: true,
-  escalateBelow: 70,
-  showHud: true,
+  escalateBelow: 0,
+  showHud: false,
   logHistory: true,
   maxHistory: 2000,
-  provider: 'local',
+  provider: 'claude',
   apiBaseUrl: '',
   apiModel: '',
   apiHeaders: '',
@@ -161,10 +158,14 @@ async function askModel(settings, payload) {
 const CLAUDE_SYSTEM = [
   'Bạn là chuyên gia luật giao thông đường bộ Việt Nam, đang giúp học viên làm câu hỏi trắc nghiệm lý thuyết lái xe.',
   'Bạn nhận được JSON: {"question": "...", "options": ["...", ...]} — options theo đúng thứ tự A, B, C, D.',
-  'Nếu có kèm HÌNH ẢNH, đó là hình minh họa hoặc biển báo của chính câu hỏi: hãy đọc kỹ ký hiệu, màu sắc, hình dạng, số liệu trong ảnh rồi mới chọn.',
-  'Chọn đúng một đáp án đúng nhất theo quy định pháp luật hiện hành.',
+  'Nếu có kèm HÌNH ẢNH: đó là ảnh vùng bài học đang hiện trên màn hình (câu hỏi, biển báo, đáp án).',
+  'Đọc kỹ chữ và ký hiệu trên ảnh (hình dạng, màu, số liệu) rồi mới chọn. Ảnh là nguồn sự thật nếu chữ JSON thiếu hoặc lệch.',
+  'QUAN TRỌNG: Chỉ trả lời khi đây là câu hỏi trắc nghiệm thật (có hỏi đáp án đúng).',
+  'Nếu nội dung chỉ là bài lý thuyết, danh sách điều kiện/yêu cầu (a,b,c,d,e…), tiêu đề mục, hoặc không phải câu hỏi — KHÔNG chọn đáp án.',
+  'Trong trường hợp đó trả đúng: {"answer": -1, "confidence": 0, "explanation": "Không phải câu hỏi trắc nghiệm"}',
+  'Chọn đúng một đáp án đúng nhất theo quy định pháp luật hiện hành khi đây là câu hỏi thật.',
   'Chỉ trả về JSON hợp lệ, không markdown, không thêm chữ nào ngoài JSON, đúng dạng:',
-  '{"answer": <chỉ số 0-based của đáp án đúng>, "confidence": <số 0-100>, "explanation": "<giải thích ngắn, tối đa 160 ký tự, tiếng Việt>"}',
+  '{"answer": <chỉ số 0-based của đáp án đúng, hoặc -1 nếu không phải câu hỏi>, "confidence": <số 0-100>, "explanation": "<giải thích ngắn, tối đa 160 ký tự, tiếng Việt>"}',
   'Nếu ảnh mờ hoặc không đủ thông tin để kết luận, đặt confidence <= 40 và nói rõ trong explanation.'
 ].join(' ');
 
@@ -204,6 +205,7 @@ function normalizeAnswer(parsed, count) {
     else a = parseInt(a, 10);
   }
   a = Number(a);
+  if (a === -1) return -1; // model báo không phải câu hỏi
   return Number.isInteger(a) && a >= 0 && a < count ? a : -1;
 }
 
@@ -267,9 +269,19 @@ async function callClaude(key, payload, opts) {
       const cut = data.stop_reason === 'max_tokens' ? ' (bị cắt do max_tokens)' : '';
       return { ok: false, retryable: false, error: 'Model không trả JSON' + cut, raw: text.slice(0, 200) };
     }
+    const conf = Math.max(0, Math.min(100, Number(parsed.confidence) || 0));
     const idx = normalizeAnswer(parsed, (payload.options || []).length);
     if (idx < 0) {
-      return { ok: false, retryable: false, error: 'Chỉ số đáp án không hợp lệ', raw: text.slice(0, 200) };
+      return {
+        ok: false,
+        retryable: false,
+        notQuiz: Number(parsed.answer) === -1 || conf === 0,
+        error:
+          Number(parsed.answer) === -1
+            ? 'Không phải câu hỏi trắc nghiệm'
+            : 'Chỉ số đáp án không hợp lệ',
+        raw: text.slice(0, 200)
+      };
     }
     return {
       ok: true,
@@ -277,7 +289,7 @@ async function callClaude(key, payload, opts) {
       usage: data.usage || null,
       suggestion: {
         index: idx,
-        confidence: Math.max(0, Math.min(100, Number(parsed.confidence) || 70)),
+        confidence: conf || 70,
         explanation: String(parsed.explanation || '').slice(0, 400),
         source: 'claude'
       }
@@ -295,7 +307,7 @@ async function callClaude(key, payload, opts) {
 
 async function claudeAnswer(payload, opts) {
   const keys = claudeKeys();
-  if (!keys.length) return { ok: false, error: 'Chưa có key trong config.local.js' };
+  if (!keys.length) return { ok: false, error: 'Chưa có key trong config.js' };
 
   let lastErr = '';
   for (let i = 0; i < keys.length; i++) {
@@ -315,6 +327,72 @@ async function claudeAnswer(payload, opts) {
   return { ok: false, error: lastErr || 'Claude lỗi' };
 }
 
+function captureVisible(windowId) {
+  return new Promise((resolve, reject) => {
+    const opts = { format: 'jpeg', quality: 72 };
+    const done = (dataUrl) => {
+      if (chrome.runtime.lastError) {
+        reject(new Error(chrome.runtime.lastError.message));
+        return;
+      }
+      if (!dataUrl) {
+        reject(new Error('capture rỗng'));
+        return;
+      }
+      resolve(dataUrl);
+    };
+    if (windowId != null) chrome.tabs.captureVisibleTab(windowId, opts, done);
+    else chrome.tabs.captureVisibleTab(opts, done);
+  });
+}
+
+function bufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const chunk = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+async function cropTabCapture(dataUrl, crop) {
+  const res = await fetch(dataUrl);
+  const blob = await res.blob();
+  const bitmap = await createImageBitmap(blob);
+  const vw = Number(crop.vw) || bitmap.width;
+  const vh = Number(crop.vh) || bitmap.height;
+  const scaleX = bitmap.width / Math.max(1, vw);
+  const scaleY = bitmap.height / Math.max(1, vh);
+  let sx = Math.max(0, Math.round((Number(crop.x) || 0) * scaleX));
+  let sy = Math.max(0, Math.round((Number(crop.y) || 0) * scaleY));
+  let sw = Math.round((Number(crop.w) || vw) * scaleX);
+  let sh = Math.round((Number(crop.h) || vh) * scaleY);
+  sw = Math.max(1, Math.min(bitmap.width - sx, sw));
+  sh = Math.max(1, Math.min(bitmap.height - sy, sh));
+  if (sw < 40 || sh < 40) {
+    sx = 0;
+    sy = 0;
+    sw = bitmap.width;
+    sh = bitmap.height;
+  }
+  const fit = Math.min(1, 1280 / Math.max(sw, sh));
+  const dw = Math.max(1, Math.round(sw * fit));
+  const dh = Math.max(1, Math.round(sh * fit));
+  const canvas = new OffscreenCanvas(dw, dh);
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, dw, dh);
+  const out = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.82 });
+  const buf = await out.arrayBuffer();
+  bitmap.close && bitmap.close();
+  return {
+    media_type: 'image/jpeg',
+    data: bufferToBase64(buf),
+    width: dw,
+    height: dh
+  };
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || !msg.type) return;
 
@@ -324,16 +402,41 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         question: String(msg.question || '').slice(0, 2000),
         options: (msg.options || []).map((o) => String(o).slice(0, 400))
       };
+      let image = null;
+      if (msg.image && msg.image.data && String(msg.image.data).length < 3500000) {
+        image = { media_type: msg.image.media_type || 'image/jpeg', data: msg.image.data };
+      }
+      if (!payload.question && image) {
+        payload.question = 'Đọc câu hỏi và đáp án trên ảnh đính kèm, rồi chọn 1 option.';
+      }
       if (!payload.question || payload.options.length < 2) {
         sendResponse({ ok: false, error: 'Thiếu dữ liệu câu hỏi' });
         return;
       }
       const tier = msg.tier === 'smart' ? 'smart' : 'fast';
-      let image = null;
-      if (msg.image && msg.image.data && String(msg.image.data).length < 3000000) {
-        image = { media_type: msg.image.media_type || 'image/jpeg', data: msg.image.data };
-      }
       sendResponse(await claudeAnswer(payload, { tier, image }));
+    })();
+    return true;
+  }
+
+  if (msg.type === 'ECO_CAPTURE_TAB') {
+    (async () => {
+      const tab = sender.tab;
+      if (!tab || tab.id == null) {
+        sendResponse({ ok: false, error: 'no tab' });
+        return;
+      }
+      if (tab.active === false) {
+        sendResponse({ ok: false, error: 'tab không đang hiện' });
+        return;
+      }
+      try {
+        const dataUrl = await captureVisible(tab.windowId);
+        const image = await cropTabCapture(dataUrl, msg.crop || {});
+        sendResponse({ ok: true, image: image });
+      } catch (e) {
+        sendResponse({ ok: false, error: String((e && e.message) || e) });
+      }
     })();
     return true;
   }

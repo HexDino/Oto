@@ -1,14 +1,33 @@
-/* Highlight for the suggested answer. Kept minimal so it cannot break page layout. */
+/* Highlight for the suggested answer. Kept so it cannot break page layout. */
 .eco-suggest {
-  box-shadow: inset 4px 0 0 0 #16a34a, 0 0 0 2px rgba(22, 163, 74, 0.45) !important;
-  background-color: rgba(22, 163, 74, 0.09) !important;
-  border-radius: 6px !important;
+  position: relative !important;
+  box-shadow: inset 6px 0 0 0 #16a34a, 0 0 0 3px rgba(22, 163, 74, 0.7) !important;
+  background-color: rgba(22, 163, 74, 0.2) !important;
+  border-radius: 8px !important;
+  outline: 3px solid #16a34a !important;
+  outline-offset: 2px !important;
+}
+
+.eco-suggest[data-eco-badge]::before {
+  content: attr(data-eco-badge);
+  display: inline-block;
+  margin: 0 8px 0 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #16a34a;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.6;
+  vertical-align: middle;
+  white-space: nowrap;
 }
 
 .eco-suggest input[type='radio'],
 .eco-suggest input[type='checkbox'] {
-  outline: 2px solid #16a34a !important;
-  outline-offset: 1px !important;
+  outline: 3px solid #16a34a !important;
+  outline-offset: 2px !important;
+  accent-color: #16a34a !important;
 }
 
 .eco-suggest::selection {

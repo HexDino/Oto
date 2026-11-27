@@ -185,22 +185,6 @@ Agent **không tự nộp bài** và **không lách** camera/inactivity.
 
 **Đã test**: trang quiz giả lập gắn vào đúng domain → Claude trả `B (97%)` → extension tick đúng ô B. Gọi thẳng API từ extension: `smart` trả về `claude-sonnet-5-5` kèm ảnh (4.1s), `fast` trả `claude-haiku-5-5` (1.2s).
 
-### 6.4 Watchdog hiện diện (không phải auto-scroll)
-
-Trang có popup `#inactivity-popup`: không tương tác một lúc thì đồng hồ ghi nhận giờ **tạm dừng** cho tới khi bấm "tiếp tục". Extension **không** tự cuộn trang hay tự bấm hộ — làm vậy là đánh lừa bộ đếm hiện diện.
-
-Thay vào đó `content/45-presence.js` chỉ **báo động**:
-
-- Đọc ngưỡng inactivity thật của trang (`alert_time_no_interaction`, trang cache trong `localStorage`, lấy từ `POST /employee/check_alert_time_no_interaction`) → hiện đếm ngược "Còn ~Xs trước khi đồng hồ tạm dừng".
-- Không đọc được ngưỡng thì dùng mốc 60 giây không tương tác.
-- Popup xuất hiện → bảng nổi báo đỏ "Đồng hồ ĐANG TẠM DỪNG", tiêu đề tab nhấp nháy, badge extension chuyển `!` đỏ, **bắn notification desktop** (nổi lên cả khi bạn đang ở app khác) **và tiếng bíp**.
-- Còn tạm dừng thì **30 giây nhắc lại một lần** (notification mới đè notification cũ) cho tới khi bạn quay lại — để không bị quên khi đang làm việc ở tab khác.
-- Bấm "tiếp tục" xong → badge về `ON`, toàn bộ notification tự xoá, báo "Đã tiếp tục ghi nhận giờ học".
-
-Mục đích: bạn đi vệ sinh hay chuyển tab làm việc thì biết mà quay lại, không mất thêm thời gian vì tưởng đồng hồ vẫn chạy.
-
-> Cần quyền `notifications`. Sau khi cập nhật, Chrome sẽ hỏi lại quyền khi bạn bấm ↻.
-
 ## 7. Chế độ API (tùy chọn)
 
 Cài đặt → Nguồn gợi ý → **API LLM**, endpoint dạng OpenAI-compatible (`https://api.openai.com/v1`), model, key. Bấm **Lưu & cấp quyền** để Chrome cấp quyền đúng origin đó. Request do background gửi (key không lộ vào trang), yêu cầu trả JSON `{answer, confidence, explanation}`; lỗi thì tự fallback về cục bộ.
